@@ -1,0 +1,70 @@
+name: Atualizar o site
+
+on:
+  schedule:
+    - cron: "0 9 * * *"   # 6h de Brasília
+  workflow_dispatch:
+
+permissions:
+  contents: write          # só para guardar o estado no release deste repositório
+
+concurrency:
+  group: atualizar-site
+  cancel-in-progress: false
+
+jobs:
+  atualizar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      TZ: America/Sao_Paulo
+      PYTHONIOENCODING: utf-8
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Chaves de acesso (código e site)
+        env:
+          CODIGO_SSH: ${{ secrets.CODIGO_SSH }}
+          SITE_SSH: ${{ secrets.SITE_SSH }}
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$CODIGO_SSH" > ~/.ssh/codigo
+          printf '%s\n' "$SITE_SSH" > ~/.ssh/site
+          chmod 600 ~/.ssh/codigo ~/.ssh/site
+          ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
+          printf 'Host codigo.github.com\n  HostName github.com\n  IdentityFile ~/.ssh/codigo\n  IdentitiesOnly yes\nHost site.github.com\n  HostName github.com\n  IdentityFile ~/.ssh/site\n  IdentitiesOnly yes\n' > ~/.ssh/config
+          git config --global user.name "Prefeitura em Dia (atualização automática)"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Código e repositório do site
+        run: |
+          git clone --depth 1 git@codigo.github.com:renatobarros1976-ai/fiscalizacao-municipal.git projeto
+          git clone --depth 1 git@site.github.com:prefeituraemdia/prefeituraemdia.github.io.git prefeituraemdia-site
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Bibliotecas
+        run: pip install --quiet pypdf==7.1.1 pdfplumber==0.11.10
+
+      - name: Estado dos dados (da última execução)
+        working-directory: projeto
+        run: python coleta/dados_nuvem.py baixar --guardar-copia
+
+      - name: Coleta, testes, geração e publicação
+        id: atualizar
+        working-directory: projeto
+        run: python coleta/atualizar_site.py
+
+      - name: Guardar o estado
+        if: always() && steps.atualizar.conclusion != 'skipped'
+        working-directory: projeto
+        run: python coleta/dados_nuvem.py enviar
+
+      - name: Registro da execução
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: registro
+          path: projeto/dados/logs/
+          retention-days: 30
