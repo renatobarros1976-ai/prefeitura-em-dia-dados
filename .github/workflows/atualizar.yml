@@ -2,7 +2,11 @@ name: Atualizar o site
 
 on:
   schedule:
-    - cron: "0 9 * * *"   # 6h de Brasília
+    # 6h, 12h e 18h de Brasília. O Banco do Brasil publica o saldo do dia anterior em horário variável, às vezes
+    # depois das 7h; as rodadas seguintes pegam o que entrar mais tarde. O GitHub pode atrasar o início em até ~1h.
+    - cron: "0 9 * * *"
+    - cron: "0 15 * * *"
+    - cron: "0 21 * * *"
   workflow_dispatch:
 
 permissions:
