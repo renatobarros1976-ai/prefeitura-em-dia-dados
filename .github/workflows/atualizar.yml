@@ -53,6 +53,14 @@ jobs:
       - name: Bibliotecas
         run: pip install --quiet pypdf==7.1.1 pdfplumber==0.11.10
 
+      # Diárias das Câmaras (navegador: usa o Chrome que já vem no Ubuntu do GitHub) e portarias do IPMR (OCR).
+      # Se a instalação falhar, o site é atualizado do mesmo jeito e ficam as últimas listas.
+      - name: Bibliotecas das diárias
+        continue-on-error: true
+        run: |
+          pip install --quiet playwright==1.65.2 pymupdf==2.1 rapidocr-onnxruntime==1.4.4
+          python -c "import pymupdf, playwright; from rapidocr_onnxruntime import RapidOCR; RapidOCR(); print('diárias: bibliotecas ok')"
+
       - name: Estado dos dados (da última execução)
         working-directory: projeto
         run: python coleta/dados_nuvem.py baixar --guardar-copia
