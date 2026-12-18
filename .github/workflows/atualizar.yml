@@ -68,6 +68,9 @@ jobs:
       - name: Coleta, testes, geração e publicação
         id: atualizar
         working-directory: projeto
+        env:
+          RODIZIO_SEMANAL: "1"        # SIOPS e Censo em rodízio semanal; SIOPE às segundas; SICONFI todo dia (coleta/frequencia.py)
+          PNCP_POR_MUNICIPIO: "60"    # teto de termos e itens do PNCP por município em cada rodada
         run: python coleta/atualizar_site.py
 
       - name: Guardar o estado

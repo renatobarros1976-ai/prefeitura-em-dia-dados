@@ -1,0 +1,78 @@
+name: Primeira carga de municípios novos
+
+on:
+  schedule:
+    - cron: "23 4 * * *"      # 1h23 de Brasília, longe das rodadas das 6h23, 9h23, 12h23 e 18h23
+  workflow_dispatch:
+    inputs:
+      municipios:
+        description: "Códigos IBGE separados por vírgula (vazio = variável PRIMEIRA_CARGA)"
+        required: false
+
+permissions:
+  contents: write          # só para guardar o estado no release deste repositório
+
+concurrency:
+  group: atualizar-site    # o mesmo das rodadas diárias: uma espera a outra
+  cancel-in-progress: false
+
+jobs:
+  carga:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      TZ: America/Sao_Paulo
+      PYTHONIOENCODING: utf-8
+      GH_TOKEN: ${{ github.token }}
+      ESCOPO: ${{ inputs.municipios || vars.PRIMEIRA_CARGA }}
+      FOLHA_SANTAREM_PAGINAS: "3000"   # a folha de Santarém tem cerca de 774 páginas por mês
+    steps:
+      - name: Há municípios na lista?
+        id: lista
+        run: |
+          if [ -z "$ESCOPO" ]; then echo "nada a carregar"; echo "vazio=1" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Chave de acesso ao código
+        if: steps.lista.outputs.vazio != '1'
+        env:
+          CODIGO_SSH: ${{ secrets.CODIGO_SSH }}
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$CODIGO_SSH" > ~/.ssh/codigo && chmod 600 ~/.ssh/codigo
+          ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
+          printf 'Host codigo.github.com\n  HostName github.com\n  IdentityFile ~/.ssh/codigo\n  IdentitiesOnly yes\n' > ~/.ssh/config
+          git clone --depth 1 git@codigo.github.com:renatobarros1976-ai/fiscalizacao-municipal.git projeto
+
+      - uses: actions/setup-python@v5
+        if: steps.lista.outputs.vazio != '1'
+        with:
+          python-version: "3.12"
+
+      - name: Bibliotecas
+        if: steps.lista.outputs.vazio != '1'
+        run: pip install --quiet pypdf==7.1.1 pdfplumber==0.11.10
+
+      - name: Estado dos dados (da última execução)
+        if: steps.lista.outputs.vazio != '1'
+        working-directory: projeto
+        run: python coleta/dados_nuvem.py baixar --guardar-copia
+
+      - name: Coleta dos municípios da lista (sem diárias, sem testes e sem publicar)
+        if: steps.lista.outputs.vazio != '1'
+        working-directory: projeto
+        run: >
+          python coleta/pipeline.py --etapas
+          siope,siops,siconfi,previdencia,fundeb,fns,emendas,convenios,licitacoes,portal_compras,betha,receita_cnpj,repasses,folha,indicadores,qualidade
+
+      - name: Guardar o estado
+        if: always() && steps.lista.outputs.vazio != '1'
+        working-directory: projeto
+        run: python coleta/dados_nuvem.py enviar
+
+      - name: Registro da execução
+        if: always() && steps.lista.outputs.vazio != '1'
+        uses: actions/upload-artifact@v4
+        with:
+          name: registro-primeira-carga
+          path: projeto/dados/logs/
+          retention-days: 30
