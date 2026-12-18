@@ -1,0 +1,60 @@
+name: Checar o saldo do FUNDEB
+
+# Checagem curta, de hora em hora: o Banco do Brasil já informa saldo do FUNDEB mais novo que o do site? Se sim, dispara
+# a atualização completa (atualizar.yml). O banco publica o saldo em horário variável, às vezes horas depois dos
+# lançamentos (Rurópolis, dezembro de 2026), e o GitHub atrasa ou pula rodadas fixas. Não mexe nos dados.
+
+on:
+  schedule:
+    - cron: "53 9-19 * * *"   # das 6h53 às 16h53 de Brasília (à noite vale a rodada fixa das 18h23)
+  workflow_dispatch:
+
+permissions:
+  actions: write           # para disparar a atualização completa
+  contents: read
+
+concurrency:
+  group: checar-saldo
+  cancel-in-progress: true
+
+jobs:
+  checar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TZ: America/Sao_Paulo
+      PYTHONIOENCODING: utf-8
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Atualização completa rodando, na fila ou com falha?
+        id: antes
+        run: |
+          ult=$(gh run list -R "$GITHUB_REPOSITORY" -w atualizar.yml -L 1 --json status,conclusion --jq '.[0] | "\(.status) \(.conclusion)"')
+          echo "última atualização completa: $ult"
+          case "$ult" in
+            "completed success"|"completed cancelled") echo "seguir=sim" >> "$GITHUB_OUTPUT" ;;
+            completed*) echo "seguir=nao" >> "$GITHUB_OUTPUT"; echo "a última atualização falhou; a checagem espera a rodada fixa" ;;
+            *) echo "seguir=nao" >> "$GITHUB_OUTPUT"; echo "já há atualização rodando ou na fila" ;;
+          esac
+
+      - name: Código
+        if: steps.antes.outputs.seguir == 'sim'
+        env:
+          CODIGO_SSH: ${{ secrets.CODIGO_SSH }}
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$CODIGO_SSH" > ~/.ssh/codigo
+          chmod 600 ~/.ssh/codigo
+          ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
+          printf 'Host codigo.github.com\n  HostName github.com\n  IdentityFile ~/.ssh/codigo\n  IdentitiesOnly yes\n' > ~/.ssh/config
+          git clone --depth 1 git@codigo.github.com:renatobarros1976-ai/fiscalizacao-municipal.git projeto
+
+      - name: Datas do saldo no banco e no site
+        id: checar
+        if: steps.antes.outputs.seguir == 'sim'
+        working-directory: projeto
+        run: python3 coleta/checar_saldo_bb.py
+
+      - name: Disparar a atualização completa
+        if: steps.checar.outputs.mudou == 'sim'
+        run: gh workflow run atualizar.yml -R "$GITHUB_REPOSITORY"
