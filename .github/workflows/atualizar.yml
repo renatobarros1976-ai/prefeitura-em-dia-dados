@@ -8,6 +8,11 @@ on:
     - cron: "23 9 * * *"
     - cron: "23 21 * * *"
   workflow_dispatch:
+    inputs:
+      so_fundeb:
+        description: "Caminho rápido: só o extrato do FUNDEB (usado pela checagem do saldo)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write          # só para guardar o estado no release deste repositório
@@ -69,7 +74,7 @@ jobs:
         env:
           RODIZIO_SEMANAL: "1"        # SIOPS e Censo em rodízio semanal; SIOPE às segundas; SICONFI todo dia (coleta/frequencia.py)
           PNCP_POR_MUNICIPIO: "60"    # teto de termos e itens do PNCP por município em cada rodada
-        run: python coleta/atualizar_site.py
+        run: python coleta/atualizar_site.py ${{ inputs.so_fundeb && '--so-fundeb' || '' }}
 
       - name: Guardar o estado
         if: always() && steps.atualizar.conclusion != 'skipped'

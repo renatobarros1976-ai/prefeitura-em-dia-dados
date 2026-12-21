@@ -55,6 +55,6 @@ jobs:
         working-directory: projeto
         run: python3 coleta/checar_saldo_bb.py
 
-      - name: Disparar a atualização completa
+      - name: Disparar a atualização só do FUNDEB (caminho rápido, cerca de 5 minutos)
         if: steps.checar.outputs.mudou == 'sim'
-        run: gh workflow run atualizar.yml -R "$GITHUB_REPOSITORY"
+        run: gh workflow run atualizar.yml -R "$GITHUB_REPOSITORY" -f so_fundeb=true
