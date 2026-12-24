@@ -1,6 +1,6 @@
 name: Atualizar o site
 # o nome de cada rodada diz qual foi: a checagem do saldo (checar_saldo.yml) usa isso para saber o que falhou
-run-name: ${{ inputs.so_fundeb && 'Atualizar o FUNDEB' || 'Atualizar o site' }}
+run-name: ${{ inputs.so_fundeb && 'Atualizar o FUNDEB' || ((inputs.so_lentas || github.event.schedule == '23 4 * * *') && 'Atualizar as fontes lentas' || 'Atualizar o site') }}
 
 on:
   schedule:
@@ -9,10 +9,18 @@ on:
     # (checar_saldo.yml), que dispara esta atualização quando o banco tem saldo mais novo que o site (18/12/2026).
     - cron: "23 9 * * *"
     - cron: "23 21 * * *"
+    # 1h23 de Brasília: só as fontes lentas (PNCP e base de CNPJ da Receita), que em 23/12/2026 tomaram 30 minutos
+    # cada, de 85 de coleta. As rodadas das 6h23 e 18h23 pulam essas duas (atualizar_site.py --sem-lentas).
+    # Se mudar este horário, mudar também nas duas expressões que comparam github.event.schedule, mais abaixo.
+    - cron: "23 4 * * *"
   workflow_dispatch:
     inputs:
       so_fundeb:
         description: "Caminho rápido: só o extrato do FUNDEB (usado pela checagem do saldo)"
+        type: boolean
+        default: false
+      so_lentas:
+        description: "Só as fontes lentas: PNCP e base de CNPJ da Receita (o mesmo que a rodada da 1h23)"
         type: boolean
         default: false
 
@@ -76,7 +84,7 @@ jobs:
         env:
           RODIZIO_SEMANAL: "1"        # SIOPS e Censo em rodízio semanal; SIOPE às segundas; SICONFI todo dia (coleta/frequencia.py)
           PNCP_POR_MUNICIPIO: "60"    # teto de termos e itens do PNCP por município em cada rodada
-        run: python coleta/atualizar_site.py ${{ inputs.so_fundeb && '--so-fundeb' || '' }}
+        run: python coleta/atualizar_site.py ${{ inputs.so_fundeb && '--so-fundeb' || ((inputs.so_lentas || github.event.schedule == '23 4 * * *') && '--so-lentas' || '--sem-lentas') }}
 
       - name: Guardar o estado
         if: always() && steps.atualizar.conclusion != 'skipped'
