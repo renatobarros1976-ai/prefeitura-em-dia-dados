@@ -1,7 +1,7 @@
 name: Checar o saldo do FUNDEB
 
 # Checagem curta, de hora em hora: o Banco do Brasil já informa saldo do FUNDEB mais novo que o do site? Se sim, dispara
-# a atualização completa (atualizar.yml). O banco publica o saldo em horário variável, às vezes horas depois dos
+# a atualização só do FUNDEB (atualizar.yml, caminho rápido). O banco publica o saldo em horário variável, às vezes horas depois dos
 # lançamentos (Rurópolis, dezembro de 2026), e o GitHub atrasa ou pula rodadas fixas. Não mexe nos dados.
 
 on:
@@ -26,14 +26,17 @@ jobs:
       PYTHONIOENCODING: utf-8
       GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Atualização completa rodando, na fila ou com falha?
+      # Falha da rodada completa (uma fonte lenta, por exemplo) não impede a atualização rápida do saldo. Só a falha da
+      # própria rodada rápida faz esperar a rodada fixa, para não repetir a mesma falha de hora em hora.
+      - name: Atualização rodando, na fila ou com falha do caminho rápido?
         id: antes
         run: |
-          ult=$(gh run list -R "$GITHUB_REPOSITORY" -w atualizar.yml -L 1 --json status,conclusion --jq '.[0] | "\(.status) \(.conclusion)"')
-          echo "última atualização completa: $ult"
+          ult=$(gh run list -R "$GITHUB_REPOSITORY" -w atualizar.yml -L 1 --json status,conclusion,displayTitle --jq '.[0] | "\(.status) \(.conclusion) \(.displayTitle)"')
+          echo "última atualização: $ult"
           case "$ult" in
-            "completed success"|"completed cancelled") echo "seguir=sim" >> "$GITHUB_OUTPUT" ;;
-            completed*) echo "seguir=nao" >> "$GITHUB_OUTPUT"; echo "a última atualização falhou; a checagem espera a rodada fixa" ;;
+            "completed success "*|"completed cancelled "*) echo "seguir=sim" >> "$GITHUB_OUTPUT" ;;
+            "completed "*"Atualizar o FUNDEB") echo "seguir=nao" >> "$GITHUB_OUTPUT"; echo "a última atualização só do FUNDEB falhou; a checagem espera a rodada fixa" ;;
+            "completed "*) echo "seguir=sim" >> "$GITHUB_OUTPUT"; echo "a última rodada completa falhou; a atualização rápida do saldo segue" ;;
             *) echo "seguir=nao" >> "$GITHUB_OUTPUT"; echo "já há atualização rodando ou na fila" ;;
           esac
 

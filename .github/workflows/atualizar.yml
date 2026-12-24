@@ -1,4 +1,6 @@
 name: Atualizar o site
+# o nome de cada rodada diz qual foi: a checagem do saldo (checar_saldo.yml) usa isso para saber o que falhou
+run-name: ${{ inputs.so_fundeb && 'Atualizar o FUNDEB' || 'Atualizar o site' }}
 
 on:
   schedule:
